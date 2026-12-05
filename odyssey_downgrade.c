@@ -492,7 +492,6 @@ static void verify_exefs_after_apply(void) {
         }
         else {
         consolePrint(BOLDGREEN "UNIQUE HASH FOUND! \n" RESET);
-        consolePrint(BOLDYELLOW "Please report to https://github.com/Skylanderfree/odyssey-downgrader-v3/issues/3 \n" RESET);
         consolePrint(BOLDYELLOW "Please report to https://github.com/Skylanderfree/odyssey-downgrade-v3/issues/3 \n" RESET);
         consolePrint(BOLDYELLOW "If you believe this is an error make an issue on GitHub \n" RESET);
         }
