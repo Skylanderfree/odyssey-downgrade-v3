@@ -140,6 +140,16 @@ static const char romfs_path[] = "sdmc:/atmosphere/contents/0100000000010000/rom
 static const char exefs_path[] = "sdmc:/atmosphere/contents/0100000000010000/exefs.nsp";
 static const char patch_path[] = "sdmc:/atmosphere/exefs_patches/odyssey_100_downgrade/3CA12DFAAF9C82DA064D1698DF79CDA1.ips";
 
+// Where a "kept" downgrade is stored. Outside of /atmosphere folder so its not applied.
+static const char stash_romfs_path[] = "sdmc:/odyssey_downgrade/stored/romfs.bin";
+static const char stash_exefs_path[] = "sdmc:/odyssey_downgrade/stored/exefs.nsp";
+static const char stash_patch_path[] = "sdmc:/odyssey_downgrade/stored/3CA12DFAAF9C82DA064D1698DF79CDA1.ips";
+
+#define DOWNGRADE_FILE_COUNT (3)
+static const char *const active_paths[DOWNGRADE_FILE_COUNT] = { romfs_path, exefs_path, patch_path };
+static const char *const stash_paths[DOWNGRADE_FILE_COUNT]  = { stash_romfs_path, stash_exefs_path, stash_patch_path };
+static const char *const downgrade_file_names[DOWNGRADE_FILE_COUNT] = { "romfs.bin", "exefs.nsp", "patch" };
+
 static const u8 patch_data[] = {
   0x49, 0x50, 0x53, 0x33, 0x32, 0x00, 0x53, 0x70, 0x44, 0x00, 0x04, 0x00,
   0x60, 0xB8, 0x52, 0x00, 0x53, 0x70, 0x68, 0x00, 0x04, 0x06, 0x00, 0x00,
@@ -483,6 +493,7 @@ static void verify_exefs_after_apply(void) {
         else {
         consolePrint(BOLDGREEN "UNIQUE HASH FOUND! \n" RESET);
         consolePrint(BOLDYELLOW "Please report to https://github.com/Skylanderfree/odyssey-downgrader-v3/issues/3 \n" RESET);
+        consolePrint(BOLDYELLOW "Please report to https://github.com/Skylanderfree/odyssey-downgrade-v3/issues/3 \n" RESET);
         consolePrint(BOLDYELLOW "If you believe this is an error make an issue on GitHub \n" RESET);
         }
     } 
@@ -850,10 +861,131 @@ void do_remove_downgrade_patch() {
     utilsWaitForButtonPress(0);
 }
 
+static bool all_files_exist(const char *const *paths)
+{
+    for (u32 i = 0; i < DOWNGRADE_FILE_COUNT; i++) {
+        if (!utilsCheckIfFileExists(paths[i])) return false; }
+    return true;
+}
+
+/*
+ * Renames (moves) a file on the SD card. So it's instant even for
+ * FAT32 or exFAT. So if renaming a file fails, try renaming it as a directory, which
+ * keeps the archive bit.
+ */
+static int rename_sd_file_any(const char *src, const char *dst)
+{
+    FsFileSystem *fs = utilsGetSdCardFileSystemObject();
+
+    int r = fsFsRenameFile(fs, src + sdmc_prefix_length, dst + sdmc_prefix_length);
+    if (R_FAILED(r)) {
+        int r2 = fsFsRenameDirectory(fs, src + sdmc_prefix_length, dst + sdmc_prefix_length);
+        if (R_SUCCEEDED(r2)) r = 0;
+    }
+    return r;
+}
+
+// Basically: to_stash = true: (disabled). false: (re-enable).
+static void move_downgrade(bool to_stash)
+{
+    consoleClear();
+
+    const char *const *src = to_stash ? active_paths : stash_paths;
+    const char *const *dst = to_stash ? stash_paths : active_paths;
+    int r = 0;
+
+    if (!all_files_exist(src))
+    {
+        consolePrint(BOLDRED "%s\n" RESET, to_stash ? "The downgrade is not fully applied, nothing to disable." : "There is no kept downgrade found to re-enable.");
+        goto end;
+    }
+
+    if (!to_stash && all_files_exist(dst))
+    {
+        consolePrint(BOLDYELLOW "The downgrade is already applied. Remove or disable it first.\n" RESET);
+        goto end;
+    }
+
+    // Clear anything already at the destination (leftovers of the downgrade).
+    for (u32 i = 0; i < DOWNGRADE_FILE_COUNT; i++)
+    {
+        utilsCreateDirectoryTree(dst[i], false);
+
+        if (!utilsCheckIfFileExists(dst[i])) continue;
+        r = remove_sd_file_any(dst[i]);
+        if (R_FAILED(r))
+        {
+            consolePrint(RED "failed to clear old %s (%x)\n" RESET, downgrade_file_names[i], r);
+            goto end;
+        }
+    }
+
+    consolePrint("%s...\n", to_stash ? "disabling downgrade" : "re-enabling downgrade");
+
+    for (u32 moved = 0; moved < DOWNGRADE_FILE_COUNT; moved++)
+    {
+        r = rename_sd_file_any(src[moved], dst[moved]);
+        if (R_SUCCEEDED(r)) continue;
+
+        consolePrint(RED "failed to move %s (%x)\n" RESET, downgrade_file_names[moved], r);
+
+        // Put back what was already moved so nothing is left half applied.
+        while (moved--)
+        {
+            int rb = rename_sd_file_any(dst[moved], src[moved]);
+            if (R_FAILED(rb)) consolePrint(RED "failed to move %s back (%x)\n" RESET, downgrade_file_names[moved], rb);
+        }
+
+        utilsCommitSdCardFileSystemChanges();
+        goto end;
+    }
+
+    utilsCommitSdCardFileSystemChanges();
+
+    if (to_stash) {
+        consolePrint(BOLDGREEN "The downgrade is disabled, files kept in sdmc:/odyssey_downgrade/stored\n" RESET);
+    } else {
+        consolePrint(BOLDGREEN "The downgrade is re-enabled\n" RESET);
+    }
+
+end:
+    consolePrint("press any button to exit\n");
+    utilsWaitForButtonPress(0);
+}
+
+void do_keep_downgrade() {
+    move_downgrade(true);
+}
+
+void do_reapply_downgrade() {
+    move_downgrade(false);
+}
+
+// Deletes the kept (disabled) downgrade from sdmc:/odyssey_downgrade/stored
+void do_remove_kept_downgrade() {
+    consoleClear();
+
+    for (u32 i = 0; i < DOWNGRADE_FILE_COUNT; i++)
+    {
+        int r = remove_sd_file_any(stash_paths[i]);
+        if (R_FAILED(r))
+        {
+            consolePrint(RED "failed to delete kept %s (%x)\n" RESET, downgrade_file_names[i], r);
+            goto end;
+        }
+    }
+
+    consolePrint("kept downgrade removed\n");
+end:
+    consolePrint("press any button to exit\n");
+    utilsWaitForButtonPress(0);
+}
+
 typedef enum _status_t {
     STATUS_NONE         = 0,
     STATUS_DOWNGRADE    = 1 << 0,
     STATUS_PATCH        = 1 << 1,
+    STATUS_KEPT         = 1 << 2,
 } status_t;
 
 
@@ -868,10 +1000,49 @@ static status_t get_status() {
         status |= STATUS_DOWNGRADE;
     }
 
+    // checks if a disabled downgrade is being kept
+    if (all_files_exist(stash_paths))
+    {
+        status |= STATUS_KEPT;
+    }
+
     // refresh the exefs.nsp hash
     update_exefs_hash();
 
     return status;
+}
+
+typedef struct {
+    const char *name;
+    void (*func)(void);
+} MenuItem;
+
+#define MENU_COUNT (3)
+
+/*
+ * Always 3 rows in this order. Rows 1 and 3 change depending on what's on the SD card:
+ *  1. Apply downgrade   -> "Re-apply kept downgrade" if a kept one is stored and none is applied
+ *  2. Keep downgrade    -> moves the applied downgrade to sdmc:/odyssey_downgrade/stored
+ *  3. Remove downgrade  -> "Remove kept downgrade" if only a kept one is stored
+ */
+static void build_menu(status_t status, MenuItem *menu)
+{
+    bool applied = (status & STATUS_DOWNGRADE);
+    bool kept = (status & STATUS_KEPT);
+
+    if (!applied && kept) {
+        menu[0] = (MenuItem){ "Re-apply kept downgrade", do_reapply_downgrade };
+    } else {
+        menu[0] = (MenuItem){ "Apply downgrade", do_add_downgrade_patch };
+    }
+
+    menu[1] = (MenuItem){ "Keep downgrade", do_keep_downgrade };
+
+    if (!applied && kept) {
+        menu[2] = (MenuItem){ "Remove kept downgrade", do_remove_kept_downgrade };
+    } else {
+        menu[2] = (MenuItem){ "Remove downgrade", do_remove_downgrade_patch };
+    }
 }
 
 int main(int argc, char *argv[])
@@ -899,28 +1070,21 @@ int main(int argc, char *argv[])
     bool applet_status;
     int selected_idx = 0;
 
-    #define MENU_COUNT (2)
-
-    const char* menu_names[MENU_COUNT] = {
-    "Apply downgrade",
-    "Remove downgrade",
-    };
-
-    const void (*menu_funcs[MENU_COUNT])() = {
-    do_add_downgrade_patch,
-    do_remove_downgrade_patch,
-    };
+    MenuItem menu[MENU_COUNT];
 
     status_t status = get_status();
 
     while((applet_status = appletMainLoop()))
     {
+        // rebuilt every loop so the rows change right after applying / disabling / removing
+        build_menu(status, menu);
+
         utilsConsoleClearNoUpdate();
         printf("odyssey downgrade\npress + to exit.\n\n");
 
         for(u32 i = 0; i < MENU_COUNT; i++)
         {
-            printf("%s%s\n", i == selected_idx ? " -> " : "    ", menu_names[i]);
+            printf("%s%s\n", i == selected_idx ? " -> " : "    ", menu[i].name);
         }
         printf("\n");
 
@@ -928,6 +1092,9 @@ int main(int argc, char *argv[])
             printf(BOLDGREEN "Downgrade is already added.\n" RESET);
         } else {
             printf(BOLDRED "Downgrade is not added.\n" RESET);
+        }
+        if (status & STATUS_KEPT) {
+            printf(BOLDYELLOW "The downgrade is stored, it can be re-applied.\n" RESET);
         }
         if (g_exefsHash[0])
         {
@@ -951,7 +1118,7 @@ int main(int argc, char *argv[])
 
         if (btn_down & HidNpadButton_A)
         {
-            menu_funcs[selected_idx]();
+            menu[selected_idx].func();
             status = get_status();
             continue;
 
