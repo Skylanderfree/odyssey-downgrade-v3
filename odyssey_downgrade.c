@@ -874,7 +874,7 @@ static void move_downgrade(bool to_stash)
 
     if (!all_files_exist(src))
     {
-        consolePrint(BOLDRED "The downgrade is already stored or there's nothing to store.");
+        consolePrint(BOLDRED "The downgrade is already stored or there's nothing to store.\n" RESET);
         goto end;
     }
 
