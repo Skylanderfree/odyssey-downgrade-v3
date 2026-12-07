@@ -1055,7 +1055,7 @@ int main(int argc, char *argv[])
         // rebuilt every loop so the rows change right after applying / disabling / removing
         build_menu(status, menu);
 
-        utilsConsoleClearNoUpdate();
+        consoleClear();
         printf("odyssey downgrade\npress + to exit.\n\n");
 
         for(u32 i = 0; i < MENU_COUNT; i++)
