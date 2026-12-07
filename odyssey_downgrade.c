@@ -874,7 +874,7 @@ static void move_downgrade(bool to_stash)
 
     if (!all_files_exist(src))
     {
-        consolePrint(BOLDRED "%s\n" RESET, to_stash ? "The downgrade is not fully applied, nothing to disable." : "There is no stored downgrade found to be enabled.");
+        consolePrint(BOLDRED "The downgrade is already stored or there's nothing to store.");
         goto end;
     }
 
