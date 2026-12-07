@@ -921,7 +921,7 @@ static void move_downgrade(bool to_stash)
     utilsCommitSdCardFileSystemChanges();
 
     if (to_stash) {
-        consolePrint(BOLDYELLOW "The downgrade is disabled, files are kept in sdmc:/odyssey_downgrade/stored\n" RESET);
+        consolePrint(BOLDYELLOW "The downgrade is stored, files are kept in sdmc:/odyssey_downgrade/stored\n" RESET);
     } else {
         consolePrint(BOLDGREEN "The downgrade is re-enabled\n" RESET);
     }
