@@ -113,34 +113,13 @@ static void consolePrint(const char *text, ...)
     consoleUpdate(NULL);
 }
 
-// making my own consoleClear since libnx removed it
-static void utilsConsoleClear(void)
-{
-    printf("\x1b[2J\x1b[H");
-    fflush(stdout);
-    consoleUpdate(NULL);
-}
-
-// Redirect all consoleClear() to this implementation.
-#ifdef consoleClear
-#undef consoleClear
-#endif
-#define consoleClear() utilsConsoleClear()
-
-// Prevent flickering when in menu or selecting an option
-static void utilsConsoleClearNoUpdate(void)
-{
-    printf("\x1b[2J\x1b[H");
-    fflush(stdout);
-}
-
 static const char sdmc_prefix[] = "sdmc:";
 static const size_t sdmc_prefix_length = sizeof(sdmc_prefix) - 1;
 static const char romfs_path[] = "sdmc:/atmosphere/contents/0100000000010000/romfs.bin";
 static const char exefs_path[] = "sdmc:/atmosphere/contents/0100000000010000/exefs.nsp";
 static const char patch_path[] = "sdmc:/atmosphere/exefs_patches/odyssey_100_downgrade/3CA12DFAAF9C82DA064D1698DF79CDA1.ips";
 
-// Where a "kept" downgrade is stored. Outside of /atmosphere folder so its not applied.
+// Where the stored downgrade is at. Outside of the atmosphere folder so its not applied.
 static const char stash_romfs_path[] = "sdmc:/odyssey_downgrade/stored/romfs.bin";
 static const char stash_exefs_path[] = "sdmc:/odyssey_downgrade/stored/exefs.nsp";
 static const char stash_patch_path[] = "sdmc:/odyssey_downgrade/stored/3CA12DFAAF9C82DA064D1698DF79CDA1.ips";
@@ -369,14 +348,14 @@ typedef struct
 
 //checks known hashes at the moment
 // missing 1.0.1, 1.1.0, 1.2.0
-static const KnownHash known_exefs_hashes[] = {
+static const KnownHash exefs_hashes[] = {
     { "1.0.0 Physical",  "2a355aace93ebb99df97bdcc2da664d8c27434b5396adc1266b4753fadc378d7" },
     { "1.0.0 Physical",  "8d197e879e29936424b49def2b29cdaf18017d9796f48238f8794626df52b473" },
     { "1.3.0 Physical",  "3b266d58d6829c9cea1699fe79906b77ec98fc1f842e77d7064d5187a9cd432c" },
     { "1.4.0 Digital",   "2a355aace93ebb99df97bdcc2da664d8c27434b5396adc1266b4753fadc378d7" },
 };
 
-static const size_t known_exefs_hashes_count = sizeof(known_exefs_hashes) / sizeof(known_exefs_hashes[0]);
+static const size_t known_exefs_hashes = sizeof(exefs_hashes) / sizeof(exefs_hashes[0]);
 static char g_exefsHash[SHA256_HASH_SIZE * 2 + 1] = {0};
 static void print_progress_bar(u8 percent) {
     char bar[31];
@@ -464,10 +443,10 @@ cleanup:
 }
 
 // Returns the label of a matching known hash, or NULL.
-static const char *find_known_hash_label(const char *hash)
+static const char *find_known_hash(const char *hash)
 {
-    for (size_t i = 0; i < known_exefs_hashes_count; i++) {
-        if (!strcmp(hash, known_exefs_hashes[i].hash)) return known_exefs_hashes[i].label; }
+    for (size_t i = 0; i < known_exefs_hashes; i++) {
+        if (!strcmp(hash, exefs_hashes[i].hash)) return exefs_hashes[i].label; }
     return NULL;
 }
 
@@ -486,7 +465,7 @@ static void verify_exefs_after_apply(void) {
 
         consolePrint(" game exefs\n");
         consolePrint("hash:%s\n", hash);
-        const char *label = find_known_hash_label(hash);
+        const char *label = find_known_hash(hash);
         if (label) {
         consolePrint(BOLDCYAN "Matches: %s\n" RESET, label);
         }
@@ -497,7 +476,7 @@ static void verify_exefs_after_apply(void) {
         }
     } 
         else {
-        consolePrint(RED "Failed to calculate game exefs checksum\n" RESET);
+        consolePrint(BOLDRED "Failed to calculate exefs checksum\n" RESET);
     }
 }
 
@@ -805,7 +784,7 @@ void do_add_downgrade_patch() {
     // If downgrade is cancelled then patch is not applied
     if (!do_add_downgrade(DUMP_BOTH))
     {
-        consolePrint(RED "downgrade and patch have been cancelled\n" RESET);
+        consolePrint(BOLDRED "downgrade and patch have been cancelled\n" RESET);
         consolePrint("press any button to exit\n");
         utilsWaitForButtonPress(0);
         return;
@@ -895,7 +874,7 @@ static void move_downgrade(bool to_stash)
 
     if (!all_files_exist(src))
     {
-        consolePrint(BOLDRED "%s\n" RESET, to_stash ? "The downgrade is not fully applied, nothing to disable." : "There is no kept downgrade found to re-enable.");
+        consolePrint(BOLDRED "%s\n" RESET, to_stash ? "The downgrade is not fully applied, nothing to disable." : "There is no stored downgrade found to be enabled.");
         goto end;
     }
 
@@ -914,7 +893,7 @@ static void move_downgrade(bool to_stash)
         r = remove_sd_file_any(dst[i]);
         if (R_FAILED(r))
         {
-            consolePrint(RED "failed to clear old %s (%x)\n" RESET, downgrade_file_names[i], r);
+            consolePrint(BOLDRED "failed to clear old %s (%x)\n" RESET, downgrade_file_names[i], r);
             goto end;
         }
     }
@@ -926,13 +905,13 @@ static void move_downgrade(bool to_stash)
         r = rename_sd_file_any(src[moved], dst[moved]);
         if (R_SUCCEEDED(r)) continue;
 
-        consolePrint(RED "failed to move %s (%x)\n" RESET, downgrade_file_names[moved], r);
+        consolePrint(BOLDRED "failed to move %s (%x)\n" RESET, downgrade_file_names[moved], r);
 
         // Put back what was already moved so nothing is left half applied.
         while (moved--)
         {
             int rb = rename_sd_file_any(dst[moved], src[moved]);
-            if (R_FAILED(rb)) consolePrint(RED "failed to move %s back (%x)\n" RESET, downgrade_file_names[moved], rb);
+            if (R_FAILED(rb)) consolePrint(BOLDRED "failed to move %s back (%x)\n" RESET, downgrade_file_names[moved], rb);
         }
 
         utilsCommitSdCardFileSystemChanges();
@@ -942,7 +921,7 @@ static void move_downgrade(bool to_stash)
     utilsCommitSdCardFileSystemChanges();
 
     if (to_stash) {
-        consolePrint(BOLDYELLOW "The downgrade is disabled, files kept in sdmc:/odyssey_downgrade/stored\n" RESET);
+        consolePrint(BOLDYELLOW "The downgrade is disabled, files are kept in sdmc:/odyssey_downgrade/stored\n" RESET);
     } else {
         consolePrint(BOLDGREEN "The downgrade is re-enabled\n" RESET);
     }
@@ -952,7 +931,7 @@ end:
     utilsWaitForButtonPress(0);
 }
 
-void do_keep_downgrade() {
+void do_store_downgrade() {
     move_downgrade(true);
 }
 
@@ -960,22 +939,26 @@ void do_reapply_downgrade() {
     move_downgrade(false);
 }
 
-// Deletes the kept (disabled) downgrade from sdmc:/odyssey_downgrade/stored
-void do_remove_kept_downgrade() {
+//removes all downgrade files whether stored or appiled
+void do_remove_all_files() {
     consoleClear();
+    bool ok = true;
 
+    do_remove_downgrade();
+    do_remove_patch();
+
+    // stored downgrade
     for (u32 i = 0; i < DOWNGRADE_FILE_COUNT; i++)
     {
         int r = remove_sd_file_any(stash_paths[i]);
         if (R_FAILED(r))
         {
-            consolePrint(RED "failed to delete kept %s (%x)\n" RESET, downgrade_file_names[i], r);
-            goto end;
+            consolePrint(RED "failed to delete stored %s (%x)\n" RESET, downgrade_file_names[i], r);
+            ok = false;
         }
     }
 
-    consolePrint("kept downgrade removed\n");
-end:
+    if (ok) consolePrint("downgrade removed\n");
     consolePrint("press any button to exit\n");
     utilsWaitForButtonPress(0);
 }
@@ -984,7 +967,7 @@ typedef enum _status_t {
     STATUS_NONE         = 0,
     STATUS_DOWNGRADE    = 1 << 0,
     STATUS_PATCH        = 1 << 1,
-    STATUS_KEPT         = 1 << 2,
+    STATUS_STORED       = 1 << 2,
 } status_t;
 
 
@@ -1002,7 +985,7 @@ static status_t get_status() {
     // checks if a disabled downgrade is being kept
     if (all_files_exist(stash_paths))
     {
-        status |= STATUS_KEPT;
+        status |= STATUS_STORED;
     }
 
     // refresh the exefs.nsp hash
@@ -1018,30 +1001,24 @@ typedef struct {
 
 #define MENU_COUNT (3)
 
-/*
- * Always 3 rows in this order. Rows 1 and 3 change depending on what's on the SD card:
- *  1. Apply downgrade   -> "Re-apply kept downgrade" if a kept one is stored and none is applied
- *  2. Keep downgrade    -> moves the applied downgrade to sdmc:/odyssey_downgrade/stored
- *  3. Remove downgrade  -> "Remove kept downgrade" if only a kept one is stored
+/*  Menu system depending what is on the SD card
+ *  1. Apply downgrade    -> "Re-enables a stored downgrade" if one is stored then it gets applied
+ *  2. Store downgrade    -> Moves the applied downgrade to sdmc:/odyssey_downgrade/stored
+ *  3. Remove downgrade   -> Remove all files whether it be stored or in the atmosphere directory
  */
 static void build_menu(status_t status, MenuItem *menu)
 {
     bool applied = (status & STATUS_DOWNGRADE);
-    bool kept = (status & STATUS_KEPT);
+    bool stored = (status & STATUS_STORED);
 
-    if (!applied && kept) {
-        menu[0] = (MenuItem){ "Re-apply kept downgrade", do_reapply_downgrade };
+    if (!applied && stored) {
+        menu[0] = (MenuItem){ "Re-enable stored downgrade", do_reapply_downgrade };
     } else {
         menu[0] = (MenuItem){ "Apply downgrade", do_add_downgrade_patch };
     }
 
-    menu[1] = (MenuItem){ "Keep downgrade", do_keep_downgrade };
-
-    if (!applied && kept) {
-        menu[2] = (MenuItem){ "Remove kept downgrade", do_remove_kept_downgrade };
-    } else {
-        menu[2] = (MenuItem){ "Remove downgrade", do_remove_downgrade_patch };
-    }
+    menu[1] = (MenuItem){ "Store downgrade", do_store_downgrade };
+    menu[2] = (MenuItem){ "Remove downgrade", do_remove_all_files };
 }
 
 int main(int argc, char *argv[])
@@ -1092,12 +1069,12 @@ int main(int argc, char *argv[])
         } else {
             printf(BOLDRED "Downgrade is not added.\n" RESET);
         }
-        if (status & STATUS_KEPT) {
-            printf(BOLDYELLOW "The downgrade is stored, it can be re-applied.\n" RESET);
+        if (status & STATUS_STORED) {
+            printf(BOLDYELLOW "The downgrade is stored, it can be re-enabled.\n" RESET);
         }
         if (g_exefsHash[0])
         {
-            const char *label = find_known_hash_label(g_exefsHash);
+            const char *label = find_known_hash(g_exefsHash);
             printf("game exefs sha256:\n%s\n", g_exefsHash);
             if (label) printf(BOLDCYAN "Matches: %s\n" RESET, label);
             else printf(BOLDYELLOW "Unique hash\n" RESET);
