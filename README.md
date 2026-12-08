@@ -15,8 +15,8 @@ coming around finishing it back in 2022.
 - Calculate the exefs.nsp checksums and checks to see if it matches existing ones.
 
 ### Additions to Downgrader 
-- Added a custom consoleClear() so that there isn't a confusing wall of the same text.
 - Runs checksums of `exefs.nsp` to see if there are any matches if not then print text that the hash is unique.
+- Allowing the user to "store" the downgrader somewhere else instead of deleting it.
 
 ### Credits
 - [Istador](https://github.com/Istador) for publishing the downgrader.
